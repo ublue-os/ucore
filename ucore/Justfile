@@ -1,6 +1,7 @@
 set dotenv-load
 
 CI_BUILD_TAG := env("CI_BUILD_TAG", "")
+CHUNKAH_IMAGE := "quay.io/coreos/chunkah:v0.7.1@sha256:71e593421c5de7dcc7c8c5c50e98d3bac572055a76f399f61a491d123c20a523"
 export AKMODS_REGISTRY := env("AKMODS_REGISTRY", "ghcr.io/ublue-os")
 export UCORE_STREAM := env("UCORE_STREAM", "stable")
 export FEDORA_VERSION := env("FEDORA_VERSION", "")
@@ -147,6 +148,7 @@ containerfile upstream_image='':
     cat Containerfile
 
 # Sandbox end-to-end publication testing: https://github.com/ublue-os/ucore/issues/414
+# Set RECHUNK=0 to skip post-build rechunking.
 build upstream_image='':
     #!/usr/bin/env bash
     set -euo pipefail
@@ -161,6 +163,107 @@ build upstream_image='':
     podman build -f Containerfile \
         --target "{{ TARGET_IMAGE }}" \
         -t "{{ TARGET_IMAGE }}:${BUILD_TAG}" .
+    if [[ "${RECHUNK:-1}" != 0 ]]; then
+        source_date_epoch="${SOURCE_DATE_EPOCH:-$(date -u -d 'today 00:00:00' +%s)}"
+        SOURCE_DATE_EPOCH="$source_date_epoch" just rechunk "{{ TARGET_IMAGE }}:${BUILD_TAG}"
+    fi
+
+# Leave room for derived images under GitLab.com's 200-reference limit (#490).
+# Rechunk plain bootc images without pruning their rootfs or adding OSTree metadata.
+# Builds pass 00:00 UTC of the build date as SOURCE_DATE_EPOCH.
+# Set RECHUNK_WORK_DIR to an existing writable directory for temporary OCI files.
+# By default, use writable /mnt/tmp on a mounted /mnt, then TMPDIR or /tmp.
+# A failure after removing the source tag requires rebuilding or retagging it.
+rechunk image:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    if [[ ! "${SOURCE_DATE_EPOCH:-}" =~ ^[0-9]+$ ]]; then
+        echo "SOURCE_DATE_EPOCH must be set to a Unix timestamp in seconds" >&2
+        exit 1
+    fi
+    created="$(date -u -d "@$SOURCE_DATE_EPOCH" +%FT%TZ)"
+    image='{{ image }}'
+    max_layers=128
+    work_root="${RECHUNK_WORK_DIR:-}"
+    if [[ -z "$work_root" ]] && mountpoint -q /mnt && [[ -d /mnt/tmp && -w /mnt/tmp ]]; then
+        work_root=/mnt/tmp
+    fi
+    work_root="$(realpath -e -- "${work_root:-${TMPDIR:-/tmp}}")"
+    work_dir="$(mktemp -d -p "$work_root")"
+    candidate="localhost/ucore-rechunk:${work_dir##*.}"
+    cleanup() {
+        podman image rm --no-prune "$candidate" >/dev/null 2>&1 || true
+        rm -rf -- "$work_dir"
+    }
+    trap cleanup EXIT
+
+    # The full inspect output can exceed Linux's per-environment-variable limit.
+    podman image inspect "$image" > "$work_dir/source.json"
+    source_id="$(jq -er '.[0].Id' "$work_dir/source.json")"
+
+    ostree_repo_status=0
+    podman run --rm --entrypoint /usr/bin/test "$source_id" -e /sysroot/ostree || ostree_repo_status=$?
+    if (( ostree_repo_status > 1 )); then
+        exit "$ostree_repo_status"
+    fi
+    if (( ostree_repo_status == 0 )) || jq -e \
+        '(.[0].Config.Labels // {}) | has("ostree.commit") or has("ostree.final-diffid")' \
+        "$work_dir/source.json" >/dev/null; then
+        layers="$(jq -er '.[0].RootFS.Layers | length' "$work_dir/source.json")"
+        if (( layers > max_layers )); then
+            echo "$image is OSTree-encapsulated and exceeds $max_layers layers" >&2
+            exit 1
+        fi
+        echo "Keeping OSTree-encapsulated image $image ($layers layers)"
+        exit 0
+    fi
+
+    podman run --rm \
+        --mount "type=image,src=$source_id,dst=/chunkah" \
+        --volume "$work_dir:/out:Z" \
+        --env "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" \
+        "{{ CHUNKAH_IMAGE }}" build --max-layers "$max_layers" \
+        --config /out/source.json --label "org.opencontainers.image.created=$created" \
+        --output oci:/out/image
+
+    layers="$(skopeo inspect --raw "oci:$work_dir/image" | jq -er '.layers | length')"
+    if (( layers < 1 || layers > max_layers )); then
+        echo "Rechunked $image has $layers layers; expected 1 to $max_layers" >&2
+        exit 1
+    fi
+
+    # Free storage before import. Keep the original image if it has other names
+    # or is still in use; never prune its parents or remove its containers.
+    podman image untag "$source_id" "$image"
+    if podman image inspect "$source_id" | jq -e \
+        '.[0] | [.RepoTags[]?, .RepoDigests[]?] | length == 0' >/dev/null; then
+        podman image rm --no-prune "$source_id" || true
+    fi
+
+    skopeo copy --quiet "oci:$work_dir/image" "containers-storage:$candidate"
+    rm -rf -- "$work_dir/image"
+    if ! podman image inspect "$candidate" | jq -e \
+        --slurpfile source "$work_dir/source.json" --arg created "$created" '
+        $source[0][0] as $original |
+        .[0] |
+        .Architecture == $original.Architecture and
+        .Os == $original.Os and
+        .Created == $created and
+        .Config.Labels["containers.bootc"] == "1" and
+        .Config == ($original.Config | .Labels["org.opencontainers.image.created"] = $created)
+    ' >/dev/null; then
+        echo "Rechunked $image did not preserve its bootc image config" >&2
+        exit 1
+    fi
+    podman run --rm --entrypoint /usr/bin/bootc "$candidate" container lint
+
+    if podman image exists "$image"; then
+        echo "$image was retagged during rechunking" >&2
+        exit 1
+    fi
+    podman tag "$candidate" "$image"
+    echo "Rechunked $image to $layers layers"
 
 ci-prepare-build upstream_image='' arch='':
     #!/usr/bin/env bash

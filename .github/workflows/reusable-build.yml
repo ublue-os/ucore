@@ -38,11 +38,20 @@ jobs:
       contents: read
     outputs:
       date: ${{ steps.date.outputs.date }}
+      source_date_epoch: ${{ steps.date.outputs.source_date_epoch }}
       publish: ${{ steps.publish.outputs.publish }}
     steps:
-      - name: Get current date
+      - name: Get UTC build date
         id: date
-        run: echo "date=$(date +'%Y%m%d')" >> $GITHUB_OUTPUT
+        shell: bash
+        run: |
+          set -euo pipefail
+          build_date="$(date -u +%F)"
+          source_date_epoch="$(date -u -d "${build_date}T00:00:00Z" +%s)"
+          {
+            echo "date=${build_date//-/}"
+            echo "source_date_epoch=$source_date_epoch"
+          } >> "$GITHUB_OUTPUT"
       - name: Determine whether to publish
         id: publish
         run: echo "publish=${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' }}" >> $GITHUB_OUTPUT
@@ -166,6 +175,7 @@ jobs:
 
       - name: Build sentinel image
         env:
+          RECHUNK: "0"
           SYFT_CMD: ${{ steps.setup-syft.outputs.cmd }}
         run: |
           AKMODS_REGISTRY=${{ env.AKMODS_REGISTRY }} \
@@ -298,11 +308,21 @@ jobs:
 
       - name: Set matrix environment variables
         shell: bash
+        env:
+          BUILD_SOURCE_DATE_EPOCH: ${{ needs.workflow_info.outputs.source_date_epoch }}
         run: |
-          set -x
-          echo "IMAGE_NAME=ucore${{ matrix.image_suffix }}" >> $GITHUB_ENV
-          echo "TAG_VERSION=${{ inputs.ucore_stream }}${{ matrix.nvidia_tag }}" >> $GITHUB_ENV
-          cat stream-info.env >> $GITHUB_ENV
+          set -euxo pipefail
+          if [[ ! "$BUILD_SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]; then
+            echo "Invalid UTC build epoch: $BUILD_SOURCE_DATE_EPOCH" >&2
+            exit 1
+          fi
+          image_created="$(date -u -d "@$BUILD_SOURCE_DATE_EPOCH" +%FT%TZ)"
+          {
+            echo "IMAGE_NAME=ucore${{ matrix.image_suffix }}"
+            echo "TAG_VERSION=${{ inputs.ucore_stream }}${{ matrix.nvidia_tag }}"
+            cat stream-info.env
+            echo "IMAGE_CREATED=$image_created"
+          } >> "$GITHUB_ENV"
 
       - name: Image Metadata
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -311,6 +331,7 @@ jobs:
           labels: |
             io.artifacthub.package.logo-url=https://avatars.githubusercontent.com/u/120078124?s=200&v=4
             io.artifacthub.package.readme-url=https://raw.githubusercontent.com/ublue-os/ucore/main/README.md
+            org.opencontainers.image.created=${{ env.IMAGE_CREATED }}
             org.opencontainers.image.description=${{ matrix.description }}
             org.opencontainers.image.title=${{ env.IMAGE_NAME }}
             org.opencontainers.image.version=${{ env.IMAGE_VERSION }}
@@ -362,6 +383,35 @@ jobs:
           oci: true
           extra-args: |
             --target=${{ env.IMAGE_NAME }}
+
+      - name: Prepare rechunk scratch directory
+        shell: bash
+        run: |
+          if mountpoint -q /mnt; then
+            sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /mnt/tmp/ucore-rechunk
+            echo "RECHUNK_WORK_DIR=/mnt/tmp/ucore-rechunk" >> "$GITHUB_ENV"
+          fi
+
+      - name: Show disk usage before rechunking
+        continue-on-error: true
+        run: |
+          df -h / "$(podman info --format '{{.Store.GraphRoot}}')" "${RECHUNK_WORK_DIR:-${TMPDIR:-/tmp}}"
+          podman system df
+
+      - name: Rechunk image
+        id: rechunk
+        env:
+          SOURCE_DATE_EPOCH: ${{ needs.workflow_info.outputs.source_date_epoch }}
+        run: |
+          just --justfile ucore/Justfile --working-directory ucore \
+              rechunk "${IMAGE_NAME}:${TAG_VERSION_ARCH}"
+
+      - name: Show disk usage after rechunking
+        if: ${{ !cancelled() && steps.rechunk.outcome != 'skipped' }}
+        continue-on-error: true
+        run: |
+          df -h / "$(podman info --format '{{.Store.GraphRoot}}')" "${RECHUNK_WORK_DIR:-${TMPDIR:-/tmp}}"
+          podman system df
 
       - name: Setup Syft
         id: setup-syft
