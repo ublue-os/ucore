@@ -15,7 +15,5 @@ Exec=/container/label-run
 
 [Service]
 Restart=always
-RestartMode=direct
-
-[Install]
-WantedBy=cockpit.service
+# Cockpit exits with 128 + SIGTERM when Podman stops the container.
+SuccessExitStatus=143

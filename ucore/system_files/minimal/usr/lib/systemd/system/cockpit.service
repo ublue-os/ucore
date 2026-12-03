@@ -1,6 +1,6 @@
 [Unit]
 Description=Cockpit container
-BindsTo=cockpit-ws.service
+Wants=cockpit-ws.service
 After=cockpit-ws.service
 
 [Service]
