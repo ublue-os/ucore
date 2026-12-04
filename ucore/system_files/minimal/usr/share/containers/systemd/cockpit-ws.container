@@ -1,0 +1,19 @@
+[Unit]
+Description=Cockpit web service container
+After=network-online.target
+Wants=network-online.target
+PartOf=cockpit.service
+
+[Container]
+Image=quay.io/cockpit/ws:latest
+ContainerName=ws
+Environment=NAME=ws
+AutoUpdate=registry
+Volume=/:/host
+PodmanArgs=--pid host --privileged
+Exec=/container/label-run
+
+[Service]
+Restart=always
+# Cockpit exits with 128 + SIGTERM when Podman stops the container.
+SuccessExitStatus=143
