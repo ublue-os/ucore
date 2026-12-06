@@ -7,6 +7,8 @@
 
 uCore is a set of Fedora CoreOS-based server images for container hosting, storage, and virtualization.
 
+Like its Fedora CoreOS base, uCore is compatible with bootc-based image deployment and updates. See [Switch an existing system to uCore](https://projectucore.org/docs/rebasing/) for the supported rebase workflow.
+
 **Visit [projectucore.org](https://projectucore.org/) for image selection, installation instructions, operating guides, and announcements.**
 
 ## Get started
