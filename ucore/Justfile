@@ -172,7 +172,7 @@ build upstream_image='':
 # Rechunk plain bootc images without pruning their rootfs or adding OSTree metadata.
 # Builds pass 00:00 UTC of the build date as SOURCE_DATE_EPOCH.
 # Set RECHUNK_WORK_DIR to an existing writable directory for temporary OCI files.
-# By default, use writable /mnt/tmp on a mounted /mnt, then TMPDIR or /tmp.
+# Defaults to TMPDIR or /tmp.
 # A failure after removing the source tag requires rebuilding or retagging it.
 rechunk image:
     #!/usr/bin/env bash
@@ -185,11 +185,7 @@ rechunk image:
     created="$(date -u -d "@$SOURCE_DATE_EPOCH" +%FT%TZ)"
     image='{{ image }}'
     max_layers=128
-    work_root="${RECHUNK_WORK_DIR:-}"
-    if [[ -z "$work_root" ]] && mountpoint -q /mnt && [[ -d /mnt/tmp && -w /mnt/tmp ]]; then
-        work_root=/mnt/tmp
-    fi
-    work_root="$(realpath -e -- "${work_root:-${TMPDIR:-/tmp}}")"
+    work_root="$(realpath -e -- "${RECHUNK_WORK_DIR:-${TMPDIR:-/tmp}}")"
     work_dir="$(mktemp -d -p "$work_root")"
     candidate="localhost/ucore-rechunk:${work_dir##*.}"
     cleanup() {
@@ -241,7 +237,9 @@ rechunk image:
         podman image rm --no-prune "$source_id" || true
     fi
 
-    skopeo copy --quiet "oci:$work_dir/image" "containers-storage:$candidate"
+    # Use Podman for the rootless import; Ubuntu permits its user namespace.
+    candidate_id="$(podman pull --quiet "oci:$work_dir/image")"
+    podman tag "$candidate_id" "$candidate"
     rm -rf -- "$work_dir/image"
     if ! podman image inspect "$candidate" | jq -e \
         --slurpfile source "$work_dir/source.json" --arg created "$created" '
