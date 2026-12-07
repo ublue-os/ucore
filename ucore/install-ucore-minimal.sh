@@ -147,6 +147,17 @@ dnf -y install \
     tmux \
     wireguard-tools
 
+# Podman 6.2.0 breaks rootless CDI with custom user namespaces.
+# Remove once FCOS stable ships a fixed version.
+# https://github.com/podman-container-tools/podman/issues/30233
+if [[ "$(rpm -q --qf '%{VERSION}' podman)" == "6.2.0" ]]; then
+    dnf -y upgrade podman
+    if [[ "$(rpm -q --qf '%{VERSION}' podman)" == "6.2.0" ]]; then
+        echo "Podman 6.2.0 is still installed after upgrade; see podman#30233" >&2
+        exit 1
+    fi
+fi
+
 # install tuned without weak deps (skip kernel-tools and python3-perf)
 dnf -y install --setopt=install_weak_deps=False \
     tuned \
