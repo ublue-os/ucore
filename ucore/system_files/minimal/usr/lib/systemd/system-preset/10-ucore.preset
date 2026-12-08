@@ -1,0 +1,26 @@
+# Enable Ucore Path Provisioning
+enable ucore-paths-provision.service
+
+# Enable gssproxy workarounds
+enable gssproxy-workaround.service
+
+# Disable Zincati
+disable zincati.service
+
+# Disable docker.socket
+disable docker.socket
+
+# Disable Tuned
+disable tuned.service
+
+# Automatic Updates via rpm-ostreed
+enable rpm-ostreed-automatic.timer
+
+# NVIDIA units are only installed on NVIDIA images
+enable nvidia-cdi-refresh.service
+enable nvidia-cdi-refresh.path
+enable nvidia-persistenced.service
+
+# Disable CoreOS MOTD warnings
+disable coreos-container-signing-migration-motd.service
+disable coreos-oci-migration-motd.service
