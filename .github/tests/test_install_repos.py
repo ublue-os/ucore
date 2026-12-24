@@ -17,7 +17,17 @@ OPENH264 = [
 ]
 MOCKS = r'''
 set -euo pipefail
-dnf() { printf 'dnf %s\n' "$*"; }
+cache_attempts=0
+dnf() {
+    printf 'dnf %s\n' "$*"
+    if [[ "$*" == 'makecache' ]]; then
+        cache_attempts=$((cache_attempts + 1))
+        if (( cache_attempts <= ${CACHE_FAILURES:-0} )); then
+            return 27
+        fi
+    fi
+}
+sleep() { printf 'sleep %s\n' "$*"; }
 dnf5() {
     if [[ "$*" == 'repo list --all --json' ]]; then
         [[ "${FAIL_DISCOVERY:-0}" == 0 ]] || return 19
@@ -58,6 +68,22 @@ class InstallRepoTests(unittest.TestCase):
                 result = self.prepare(["updates-testing"] + OPENH264, stream)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertNotIn("updates-testing.enabled", result.stdout)
+
+    def test_makecache_retries_before_install(self):
+        result = self.prepare(["fedora"], CACHE_FAILURES="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[:4], [
+            "dnf makecache",
+            "sleep 60",
+            "dnf makecache",
+            "dnf -y install dnf5-plugins",
+        ])
+
+    def test_makecache_failure_aborts_before_install(self):
+        result = self.prepare(["fedora"], CACHE_FAILURES="2")
+        self.assertEqual(result.returncode, 27)
+        self.assertEqual(result.stdout.count("dnf makecache\n"), 2)
+        self.assertNotIn("install dnf5-plugins", result.stdout)
 
     def test_absent_optional_repos_are_not_configured(self):
         result = self.prepare(["fedora", "updates-testing-source", "fedora-cisco-openh264-other"])

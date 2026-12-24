@@ -19,6 +19,12 @@ KERNEL_VERSION=$(find "$KERNEL_NAME"-*.rpm | grep -P "$KERNEL_NAME-(\d+\.\d+\.\d
 popd
 
 #### PREPARE
+# Fedora's mirror list and repository metadata can briefly disagree.
+if ! dnf makecache; then
+    sleep 60
+    dnf makecache
+fi
+
 dnf -y install dnf5-plugins
 
 # F45 stores vendor repos under /usr/share/dnf5/repos.d. Discover IDs through
