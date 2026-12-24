@@ -5,7 +5,7 @@ Wants=network-online.target
 PartOf=cockpit.service
 
 [Container]
-Image=quay.io/cockpit/ws:latest@sha256:b068e01f39c8572ac1bedda182c3f1aff346fb50ded0253e86e6a7d730795480
+Image=quay.io/cockpit/ws:latest
 ContainerName=ws
 Environment=NAME=ws
 AutoUpdate=registry

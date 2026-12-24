@@ -32,6 +32,15 @@
       "versioningTemplate": "docker"
     }
   ],
+  "packageRules": [
+    {
+      "description": "Podman registry auto-updates require an unpinned Cockpit image tag",
+      "matchManagers": ["quadlet"],
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["quay.io/cockpit/ws"],
+      "pinDigests": false
+    }
+  ],
   "postUpgradeTasks": {
     "commands": [
       "bash ucore/ci/renovate-refresh-github-pkgs.sh"
