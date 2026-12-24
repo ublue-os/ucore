@@ -126,6 +126,7 @@ The test checks:
 - Files under `/etc` and `/var` persist
 - The machine ID remains unchanged
 - Every SSH host key type and fingerprint remains unchanged
+- The setroubleshoot boolean plugin loads
 - The same checks still pass after a second target reboot
 
 For images with the `swtpm` package, the test also verifies the `swtpm`,
@@ -136,8 +137,9 @@ masks that deployed file. These checks run on both target boots.
 For images with the `pcp` package, the test also verifies `pcp-selinux` is
 installed, the `pcp` module (and `pcp-import` when `pcp-selinux-import` is
 present) is installed at priority 200, `/usr/libexec/pcp/lib/pmcd` resolves and
-is labeled `pcp_pmcd_initrc_exec_t`, and `pmcd.service` is active. These checks
-run on both target boots.
+is labeled `pcp_pmcd_initrc_exec_t`, `pmcd.service` is active, and the loaded
+policy allows the `pmcd`, `pmlogger`, and `pmie` domains to read the
+NamespaceResource socket metadata. These checks run on both target boots.
 
 Direct mode validates the installed image digest on both boots and performs
 the same health, networking, identity, SSH-key, and persistence checks. It

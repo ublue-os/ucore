@@ -1,0 +1,8 @@
+; nss-systemd reads xattrs on the NamespaceResource socket during user and
+; group lookups. On kernels with socket xattr support, this can flood the
+; audit log when pmdaproc runs in pcp_pmcd_t (uCore #506).
+; The pmlogger and pmie check services hit the same denial when running ps.
+; Remove once upstream policy grants this access in all uCore streams.
+(allow pcp_pmcd_t systemd_nsresourced_runtime_t (sock_file (read)))
+(allow pcp_pmlogger_t systemd_nsresourced_runtime_t (sock_file (read)))
+(allow pcp_pmie_t systemd_nsresourced_runtime_t (sock_file (read)))
