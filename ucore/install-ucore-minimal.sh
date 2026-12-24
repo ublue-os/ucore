@@ -128,6 +128,8 @@ fi
 dnf -y --enable-repo=tailscale-stable install tailscale
 
 # install packages
+# Keep python3-six until setroubleshoot-plugins declares the dependency or
+# stops importing six in catchall_boolean.py (uCore #506).
 dnf -y install \
     bootc \
     cockpit-files \
@@ -143,6 +145,7 @@ dnf -y install \
     podman \
     podman-compose \
     pv \
+    python3-six \
     qemu-guest-agent \
     tmux \
     wireguard-tools

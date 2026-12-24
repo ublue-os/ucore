@@ -873,6 +873,20 @@ check_pcp_selinux() {
     assert_root "pmcd initrc deployed SELinux context" bash -c \
         "stat -Lc '%C' /usr/libexec/pcp/lib/pmcd | grep -Eq 'pcp_pmcd_initrc_exec_t(:|$)'"
     assert_root "pmcd.service is active" systemctl is-active pmcd.service
+    assert_root "PCP domains can read NamespaceResource socket metadata" python3 -c '
+import sys
+import selinux
+
+if selinux.security_getenforce() != 1:
+    sys.exit("SELinux is not enforcing")
+
+for domain in ("pcp_pmcd_t", "pcp_pmlogger_t", "pcp_pmie_t"):
+    selinux.selinux_check_access(
+        f"system_u:system_r:{domain}:s0",
+        "system_u:object_r:systemd_nsresourced_runtime_t:s0",
+        "sock_file", "read",
+    )
+'
 }
 
 check_container_policy() {
@@ -914,6 +928,8 @@ validate_ucore_boot() {
     check_system_health
     check_swtpm_selinux
     check_pcp_selinux
+    assert_root "setroubleshoot boolean plugin loads" python3 -B \
+        /usr/share/setroubleshoot/plugins/catchall_boolean.py
     check_container_policy
 
     assert_root "/var marker persisted" grep -q 'source marker' /var/ucore-vm-test-marker

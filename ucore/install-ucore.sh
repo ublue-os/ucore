@@ -74,7 +74,8 @@ rm -rf /etc/selinux/targeted
 mv /etc/selinux/targeted.rebuilt /etc/selinux/targeted
 semodule --verbose --noreload --priority 200 --install \
     /usr/share/selinux/packages/targeted/pcp.pp.bz2 \
-    /usr/share/selinux/packages/targeted/pcp-import.pp.bz2
+    /usr/share/selinux/packages/targeted/pcp-import.pp.bz2 \
+    /ctx/ucore-selinux-workarounds.cil
 
 # tweak os-release
 sed -i '/^PRETTY_NAME/s/(uCore.*$/(uCore)"/' /usr/lib/os-release
