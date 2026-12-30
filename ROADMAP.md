@@ -5,24 +5,39 @@ exploration — the general direction we hope to go, not yet a commitment.
 
 ## Now
 
-### Goal: CI hardening
+### Goal: A uCore image built for extensions
 
-Harden the build and release pipeline before it grows more publish paths
-(more on that below).
+uCore publishes 27 image variants. That adds complexity to maintenance,
+documentation, build systems, and testing. Instead, we want one image per
+stream, with NVIDIA, ZFS, libvirt, and most other optional features moved to
+[systemd-sysext](https://www.freedesktop.org/software/systemd/man/latest/systemd-sysext.html)
+extensions. First we'll build a prototype that people can use and test, while
+the current images stay as they are.
 
-- **Sandbox end-to-end publication testing** ([#414](https://github.com/ublue-os/ucore/issues/414)) —
-  a manual, isolated way to rehearse the full publish path (multi-arch
-  manifests, signing, SBOM, changelogs) without touching real release
-  streams.
+- **A temporary `preview` stream.** One small image based on `stable`.
+- **Signed extensions** for that image, including NVIDIA and ZFS.
+- **Matched updates and rollbacks**, so kernel modules in extensions always
+  match the kernel the host boots.
+- **Isolated publish testing** for the `preview` image and its extensions,
+  without touching the release streams.
+- **Migration tools** to move a host from a current image without losing
+  features, including access to existing ZFS pools.
+
+Our prototyping in [bos-sysexts](https://github.com/bsherman/bos-sysexts) builds
+on ideas from [Frostyard](https://github.com/frostyard/snosi),
+[Flatcar](https://www.flatcar.org/docs/latest/sys-ext/),
+[fedora-sysexts](https://github.com/fedora-sysexts/fedora),
+[Bluefin Server](https://docs.projectbluefin.io/server/sysexts/nvidia/), and
+[ulab](https://github.com/HuntedRaven7/ulab).
 
 ## Later
 
-We're also exploring using [systemd-sysext](https://www.freedesktop.org/software/systemd/man/latest/systemd-sysext.html)
-to make NVIDIA and libvirt support optional add-ons instead of baked
-into every image variant, which would significantly shrink the number of
-image tags we publish. This is still in the design/spike stage — follow
-along via the linked issues above and future announcements once there's
-something concrete to commit to.
+- **Move the new image to the regular streams** once it and the migration paths
+  are solid. `preview` hosts move to `stable`, and `preview` ends.
+- **Retire the extra images**, with advance notice.
+- **Full sandbox publication testing**
+  ([#414](https://github.com/ublue-os/ucore/issues/414)) for all streams. This
+  waits until there are fewer images to publish.
 
 ## Completed
 
